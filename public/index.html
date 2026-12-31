@@ -2022,8 +2022,18 @@
             <div class="formato-sec" id="formatoSec">
                 <div class="formato-sec-title">⚡ Modo Presentación</div>
                 <div class="formato-grid" id="formatoGrid">
+                    <button class="formato-card selected" data-formato="cotillon">
+                        <span class="formato-icon">🐱</span>
+                        <span class="formato-name">Gato cotillón</span>
+                        <span class="formato-desc">Año nuevo 2027, trago por trago</span>
+                    </button>
+                    <button class="formato-card" data-formato="tejados">
+                        <span class="formato-icon">🎆</span>
+                        <span class="formato-name">Tejados a medianoche</span>
+                        <span class="formato-desc">Año nuevo 2027, trago por trago</span>
+                    </button>
                     <div class="formato-card-wrap">
-                        <button class="formato-card selected" data-formato="neon">
+                        <button class="formato-card" data-formato="neon">
                             <span class="formato-icon">⚡</span>
                             <span class="formato-name">Neon Show</span>
                             <span class="formato-desc">Slideshow tablet</span>
@@ -2126,6 +2136,7 @@
     </div>
 
     <script src="design-system.js"></script>
+    <script src="carta-2027.js"></script>
     <div id="appTooltip" class="app-tooltip"></div>
     <script>
         const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQQy-mH5c2DS-vuUmxsnaNlat-atoBcBZTVQYD0dWtoaaFk4ZGDf12oRiPnpWRs69WOk2yZQY3rNlUK/pub?gid=418238946&single=true&output=csv';
@@ -2468,7 +2479,7 @@
             JSON.parse(localStorage.getItem('rayito-bar-ingredients') || '[]')
         );
 
-        let selectedFormat = 'neon';
+        let selectedFormat = 'cotillon';
         let neonPerSlide   = 2;
         let neonSoloConFoto = true;
 
@@ -3050,6 +3061,12 @@
                 renderCartaHistoria();
             }
 
+            // ── Año nuevo 2027 con gatitos ──
+            if (esCarta2027(selectedFormat)) {
+                buildCarta2027(selectedFormat, ingSet, shouldShow);
+                return;
+            }
+
             // ── Neon Show: modo presentación ──
             if (selectedFormat === 'neon') {
                 buildNeonSlides(fullMatches, cartaLabel, shouldShow);
@@ -3165,6 +3182,48 @@
             });
         }
 
+        /* ── Año nuevo 2027 con gatitos (carta-2027.js) ── */
+        function esCarta2027(formato) {
+            return formato === 'cotillon' || formato === 'tejados';
+        }
+
+        const MARCAS = /^(kahl|campari|ramazzotti|malib|drambuie|st-germain|aperol|licor 43|b[eé]n[eé]dictine|cognac|scotch|islay|orange cura)/i;
+
+        /* "60ml Gin, Agua Tónica, Limón (rodaja)" → "Gin, agua tónica y limón" */
+        function ingredientesParaInvitados(d) {
+            const raw = d['🛒 Check de Inventario (Por persona)'] || d['Ingredientes (por persona)'] || d['Ingredientes'] || '';
+            const items = parseIngList(raw).map(stripQty).filter(Boolean)
+                .map((it, i) => MARCAS.test(it) ? it : i === 0 ? capitalize(it.toLowerCase()) : it.toLowerCase());
+            if (items.length < 2) return items.join('');
+            const last = items.pop();
+            return items.join(', ') + (/^h?i(?!e)/i.test(last) ? ' e ' : ' y ') + last;
+        }
+
+        function buildCarta2027(plantilla, ingSet, shouldShow, onClose) {
+            const drinks = allDrinks.filter(d => {
+                const keys = getDrinkIngKeys(d);
+                return keys.length && matchScore(keys, ingSet).canMake;
+            }).map(d => {
+                const full = (d['Cóctel'] || d['Coctel'] || '').trim();
+                const m = full.match(/^(.*?)\s*\(([^)]*)\)$/);
+                return {
+                    name: m ? m[1] : full,
+                    note: m ? m[2].replace(/^c[aá]scara lim[oó]n$/i, 'Cáscara de limón') : '',
+                    ings: ingredientesParaInvitados(d),
+                    img: getDrinkImage(full) || FALLBACK_IMAGE
+                };
+            });
+            Carta2027.open({
+                plantilla, drinks, onClose: onClose === undefined ? () => {} : onClose,
+                onPublish: shouldShow ? () => {
+                    publicarEnDB(ingSet, drinks.length, plantilla);
+                    document.getElementById('historialOverlay').classList.add('hidden');
+                    showPage('home');
+                    renderCartaPublicada();
+                } : null
+            });
+        }
+
         /* ── Chalk Menu ── */
         function buildChalkMenu(ingSet, shouldShow) {
             ingSet = ingSet || selectedIngredients;
@@ -3271,7 +3330,7 @@
         });
         document.getElementById('chalkPublish').addEventListener('click', () => {
             if (!lastCartaIngSet) return;
-            publicarEnDB(lastCartaIngSet, lastCartaReadyCount);
+            publicarEnDB(lastCartaIngSet, lastCartaReadyCount, 'chalk');
             document.getElementById('chalkOverlay').classList.add('hidden');
             document.getElementById('historialOverlay').classList.add('hidden');
             showPage('home');
@@ -3487,7 +3546,15 @@
 
                 Promise.all([rtdbPromise, drinksPromise]).then(([data]) => {
                     if (data && Array.isArray(data.ingredients)) {
-                        buildChalkMenu(new Set(data.ingredients), false);
+                        // ?plantilla= manda; si no, la que se publicó; si no, Gato cotillón
+                        const plantilla = params.get('plantilla') || data.plantilla || 'cotillon';
+                        const ingSet = new Set(data.ingredients);
+                        if (plantilla === 'chalk') {
+                            buildChalkMenu(ingSet, false);
+                        } else {
+                            buildCarta2027(esCarta2027(plantilla) ? plantilla : 'cotillon', ingSet, false, null);
+                            chalkOverlay.classList.add('hidden');
+                        }
                     } else {
                         chalkInner.innerHTML = '<div class="chalk-loading"><span>No hay carta publicada</span></div>';
                     }
@@ -3517,7 +3584,7 @@
             return window.location.origin + window.location.pathname + '?carta=live';
         }
 
-        async function publicarEnDB(ingSet, readyCount) {
+        async function publicarEnDB(ingSet, readyCount, plantilla = 'cotillon') {
             localStorage.setItem(PUB_KEY, JSON.stringify({
                 ts: Date.now(),
                 ingredients: [...ingSet],
@@ -3527,7 +3594,7 @@
                 await fetch(RTDB_URL, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ingredients: [...ingSet], ts: Date.now() })
+                    body: JSON.stringify({ ingredients: [...ingSet], ts: Date.now(), plantilla })
                 });
             } catch(e) { console.warn('RTDB write failed', e); }
         }
